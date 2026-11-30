@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cek Unfollowers Instagram</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col items-center px-4 py-10 font-sans antialiased">
+
+  <main class="w-full max-w-xl">
+    <div class="mb-8">
+      <h1 class="text-2xl font-semibold tracking-tight text-white">Cek Tidak Follback</h1>
+      <p class="text-sm text-zinc-400 mt-1">Masukkan username Instagram publik untuk mengecek akun yang tidak mengikuti balik.</p>
+    </div>
+
+    <form id="checkForm" class="flex gap-2">
+      <div class="relative flex-1">
+        <span class="absolute inset-y-0 left-3.5 flex items-center text-zinc-500 select-none">@</span>
+        <input
+          type="text"
+          id="usernameInput"
+          placeholder="username_target"
+          required
+          autocomplete="off"
+          class="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-8 pr-4 py-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600 transition"
+        />
+      </div>
+      <button
+        type="submit"
+        id="submitBtn"
+        class="bg-white text-zinc-950 font-medium text-sm px-5 py-3 rounded-xl hover:bg-zinc-200 disabled:opacity-50 disabled:cursor-not-allowed transition shrink-0"
+      >
+        Cek Akun
+      </button>
+    </form>
+
+    <!-- Progress Box -->
+    <div id="loadingBox" class="hidden mt-6 bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-2.5">
+      <div class="flex items-center justify-between text-xs">
+        <span id="progressText" class="text-zinc-300">Menghubungkan...</span>
+        <span id="progressPercent" class="text-zinc-400 font-mono">0%</span>
+      </div>
+      <div class="w-full bg-zinc-800 rounded-full h-1.5 overflow-hidden">
+        <div id="progressBar" class="bg-white h-full transition-all duration-300" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- Error Box -->
+    <div id="errorBox" class="hidden mt-6 bg-red-950/40 border border-red-900/60 text-red-300 text-sm rounded-xl p-4"></div>
+
+    <!-- Hasil -->
+    <div id="resultSection" class="hidden mt-6 space-y-4">
+      <div class="grid grid-cols-3 gap-2.5">
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3.5">
+          <div class="text-xs text-zinc-400">Following</div>
+          <div id="statFollowing" class="text-lg font-semibold text-white mt-0.5">0</div>
+        </div>
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3.5">
+          <div class="text-xs text-zinc-400">Followers</div>
+          <div id="statFollowers" class="text-lg font-semibold text-white mt-0.5">0</div>
+        </div>
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3.5">
+          <div class="text-xs text-zinc-400">Tidak Follback</div>
+          <div id="statUnfollowers" class="text-lg font-semibold text-amber-400 mt-0.5">0</div>
+        </div>
+      </div>
+
+      <div class="flex gap-2">
+        <input
+          type="text"
+          id="filterInput"
+          placeholder="Cari username di hasil..."
+          class="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
+        />
+        <button
+          type="button"
+          id="copyBtn"
+          class="bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 px-3.5 py-2 rounded-xl transition shrink-0"
+        >
+          Salin Semua
+        </button>
+      </div>
+
+      <div id="userList" class="bg-zinc-900 border border-zinc-800 rounded-xl divide-y divide-zinc-800/80 max-h-[460px] overflow-y-auto"></div>
+    </div>
+  </main>
+
+  <script>
+    const form = document.getElementById('checkForm');
+    const usernameInput = document.getElementById('usernameInput');
+    const submitBtn = document.getElementById('submitBtn');
+    const loadingBox = document.getElementById('loadingBox');
+    const progressText = document.getElementById('progressText');
+    const progressPercent = document.getElementById('progressPercent');
+    const progressBar = document.getElementById('progressBar');
+    const errorBox = document.getElementById('errorBox');
+    const resultSection = document.getElementById('resultSection');
+    const userList = document.getElementById('userList');
+    const filterInput = document.getElementById('filterInput');
+    const copyBtn = document.getElementById('copyBtn');
+
+    let currentUsers = [];
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function updateProgress(text, percent) {
+      progressText.textContent = text;
+      const clamped = Math.min(100, Math.round(percent));
+      progressPercent.textContent = `${clamped}%`;
+      progressBar.style.width = `${clamped}%`;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    function renderUsers(list) {
+      if (list.length === 0) {
+        userList.innerHTML = `<div class="p-6 text-center text-sm text-zinc-500">Tidak ada akun yang cocok.</div>`;
+        return;
+      }
+
+      userList.innerHTML = list.map((u, idx) => `
+        <div class="flex items-center justify-between px-4 py-3 hover:bg-zinc-800/40 transition">
+          <div class="min-w-0 pr-3">
+            <div class="text-sm font-medium text-white truncate">
+              <span class="text-zinc-500 mr-1.5">${idx + 1}.</span>@${escapeHtml(u.username)}
+            </div>
+            <div class="text-xs text-zinc-400 truncate">${escapeHtml(u.full_name)}</div>
+          </div>
+          <a
+            href="https://www.instagram.com/${encodeURIComponent(u.username)}/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-3 py-1.5 rounded-lg transition shrink-0"
+          >
+            Buka Profil
+          </a>
+        </div>
+      `).join('');
+    }
+
+    async function fetchAllPages(userId, type, totalExpected, startPct, endPct) {
+      let all = [];
+      let maxId = '';
+      let prevMaxId = null;
+
+      do {
+        let url = `/api/ig?action=list&userId=${encodeURIComponent(userId)}&type=${type}`;
+        if (maxId) url += `&maxId=${encodeURIComponent(maxId)}`;
+
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `Gagal mengambil ${type}.`);
+
+        all.push(...(data.users || []));
+
+        const ratio = totalExpected > 0 ? Math.min(1, all.length / totalExpected) : 1;
+        const currentPct = startPct + ratio * (endPct - startPct);
+        updateProgress(`Mengambil ${type}: ${all.length} / ~${totalExpected} akun...`, currentPct);
+
+        prevMaxId = maxId;
+        maxId = data.next_max_id || '';
+
+        if (maxId && maxId !== prevMaxId) {
+          await sleep(1200); // Jeda 1.2 detik antar batch agar aman dari rate limit
+        } else {
+          break;
+        }
+      } while (maxId);
+
+      return all;
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = usernameInput.value.trim().replace(/^@/, '');
+      if (!username) return;
+
+      errorBox.classList.add('hidden');
+      resultSection.classList.add('hidden');
+      loadingBox.classList.remove('hidden');
+      submitBtn.disabled = true;
+      filterInput.value = '';
+      updateProgress(`Mengecek profil @${username}...`, 5);
+
+      try {
+        const profRes = await fetch(`/api/ig?action=profile&username=${encodeURIComponent(username)}`);
+        const profile = await profRes.json();
+        if (!profRes.ok) throw new Error(profile.error || 'Gagal memuat profil.');
+
+        if (profile.is_private && !profile.followed_by_viewer) {
+          throw new Error(`Akun @${profile.username} bersifat Private. Hanya akun publik yang bisa dicek.`);
+        }
+
+        const following = await fetchAllPages(profile.id, 'following', profile.following_count, 10, 55);
+        const followers = await fetchAllPages(profile.id, 'followers', profile.followers_count, 55, 98);
+
+        updateProgress('Mencocokkan data...', 100);
+
+        const followerSet = new Set(followers.map((u) => u.username));
+        currentUsers = following.filter((u) => !followerSet.has(u.username));
+
+        document.getElementById('statFollowing').textContent = following.length;
+        document.getElementById('statFollowers').textContent = followers.length;
+        document.getElementById('statUnfollowers').textContent = currentUsers.length;
+
+        renderUsers(currentUsers);
+        resultSection.classList.remove('hidden');
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.classList.remove('hidden');
+      } finally {
+        loadingBox.classList.add('hidden');
+        submitBtn.disabled = false;
+      }
+    });
+
+    filterInput.addEventListener('input', () => {
+      const q = filterInput.value.trim().toLowerCase();
+      const filtered = currentUsers.filter(
+        (u) => u.username.toLowerCase().includes(q) || u.full_name.toLowerCase().includes(q)
+      );
+      renderUsers(filtered);
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      if (!currentUsers.length) return;
+      const text = currentUsers.map((u, i) => `${i + 1}. @${u.username}`).join('\n');
+      await navigator.clipboard.writeText(text);
+      const original = copyBtn.textContent;
+      copyBtn.textContent = 'Tersalin!';
+      setTimeout(() => (copyBtn.textContent = original), 1500);
+    });
+  </script>
+</body>
+</html>
